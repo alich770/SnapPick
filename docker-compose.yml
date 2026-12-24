@@ -1,0 +1,85 @@
+# Whole site: docker compose up -d --build   then open http://localhost:3000
+# Without a .env file this runs the local demo (demo accounts, development settings).
+# For production, copy .env.example to .env and fill it in (see README, "Production").
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: snappick-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: snappick
+      POSTGRES_USER: snappick
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-snappick}
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - snappick-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "snappick"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: snappick-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__Default: Host=db;Port=5432;Database=snappick;Username=snappick;Password=${DB_PASSWORD:-snappick}
+      # The default is the public demo key; the API refuses it outside Development.
+      Jwt__Key: ${JWT_KEY:-dev-only-key-change-me-in-production-0123456789}
+      Seed__DemoData: ${SEED_DEMO_DATA:-true}
+      Swagger__Enabled: ${SWAGGER_ENABLED:-true}
+      Bootstrap__AdminEmail: ${ADMIN_EMAIL:-}
+      Bootstrap__AdminPassword: ${ADMIN_PASSWORD:-}
+      Cors__Origins__0: ${PUBLIC_URL:-http://localhost:3000}
+      # Address printed in the label QR codes (phones open the tracking page there).
+      App__PublicUrl: ${PUBLIC_URL:-http://localhost:3000}
+      # Email: by default everything goes to Mailpit (a local test inbox at http://localhost:8025).
+      # For real delivery set EMAIL_HOST, EMAIL_PORT, EMAIL_USER, EMAIL_PASSWORD, EMAIL_SECURITY and EMAIL_FROM in .env.
+      Email__Host: ${EMAIL_HOST:-mailpit}
+      Email__Port: ${EMAIL_PORT:-1025}
+      Email__Security: ${EMAIL_SECURITY:-None}
+      Email__User: ${EMAIL_USER:-}
+      Email__Password: ${EMAIL_PASSWORD:-}
+      Email__FromAddress: ${EMAIL_FROM:-no-reply@snappick.local}
+    ports:
+      - "5080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      # bash (not sh) is needed for /dev/tcp; the runtime image has no curl or wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 10s
+      retries: 6
+      start_period: 20s
+
+  # Local test inbox: catches every email the API sends. Web UI at http://localhost:8025 (nothing is delivered for real).
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: snappick-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_MAP_TILES: ${MAP_TILES:-}
+        VITE_MAP_ATTRIBUTION: ${MAP_ATTRIBUTION:-}
+    container_name: snappick-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      - api
+
+volumes:
+  snappick-data:

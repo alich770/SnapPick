@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- COMMON: entities (models), DTOs, enums, interfaces, constants, and shared exceptions. No dependencies. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>SnapPick.Common</RootNamespace>
+  </PropertyGroup>
+
+</Project>
